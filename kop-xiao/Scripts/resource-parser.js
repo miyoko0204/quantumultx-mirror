@@ -1,5 +1,5 @@
 /** 
-☑️ 资源解析器 ©𝐒𝐡𝐚𝐰𝐧  ⟦2026-12-10 15:01⟧
+☑️ 资源解析器 ©𝐒𝐡𝐚𝐰𝐧  ⟦2026-12-15 07:55⟧
 ----------------------------------------------------------
 🛠 发现 𝐁𝐔𝐆 请反馈: https://t.me/ShawnKOP_Parser_Bot
 ⛳️ 关注 🆃🅶 相关频道: https://t.me/QuanX_API
@@ -2774,7 +2774,8 @@ function ShadowrocketRedirect(row) {
   var target = match[3] || match[4]
   var action = (match[2] || match[5]).toLowerCase()
   if (/^(?:https?:\/\/[^/?#\s]+|\$\d|\/[^/\s])/i.test(target) ||
-      action != "header" && /^tg:\/\/[a-z][\w-]*(?:[/?#][^\x00-\x20\x7f<>"\\]*)?$/i.test(target)) {
+      action != "header" && !/^(?:https?|file|filesystem|javascript|vbscript|data|blob|about):/i.test(target) &&
+      /^[a-z][a-z0-9+.-]*:\/\/[\w.$-]+(?:[/?#][^\x00-\x20\x7f<>"\\]*)?$/i.test(target)) {
     return {pattern: UnquoteRuleField(match[1]), target, action}
   }
 }
@@ -3457,6 +3458,10 @@ function Rule_Policy(content, report, raw = content, exactDomain = false) {
     return skip("分流参数数量或附加参数无法识别，未擅自删除未知条件", true)
   }
   kind = kind.replace(/^ip-cidr6/i, "ip6-cidr").replace(/^domain/i, "host")
+  if (/^ip-cidr$/i.test(kind)) {
+    var cidrIp = match.split("/", 1)[0].replace(/^\[([^\]]+)\]$/, "$1")
+    if (cidrIp.includes(":") && IsBareIPv6(cidrIp)) kind = "ip6-cidr"
+  }
   if (/^host(?:-suffix)?$/i.test(kind)) match = match.replace(/^([^:\s]+):\d+$/, "$1")
   if (/^host-suffix$/i.test(kind)) match = match.replace(/^\./, "")
   return RuleNoteJoin(parts.note, [kind, match, Ppolicy || NormalizeRulePolicy(policy)].concat(options).join(", "))
@@ -6842,13 +6847,21 @@ function ClashWebSocket(node) {
   }
   var host = ClashTransportHost(options.headers, "WebSocket")
   var legacyHost = ClashTransportHost(node["ws-headers"], "WebSocket")
-  var path = options.path || node["ws-path"]
+  function normalizePath(value) {
+    if (!value) return value
+    if (!NodeSafeValue(value) || /\s/.test(value)) NodeInvalid("Clash WebSocket 路径无法安全表示")
+    // 完整 URL 只提供请求路径和查询串，不覆盖节点地址或 Host。
+    var absolute = value.match(/^(?:https?|wss?):\/\/[^/?#]+([^#]*)/i)
+    if (absolute) value = absolute[1]
+    return value.startsWith("/") ? value : "/" + value
+  }
+  var path = normalizePath(options.path)
+  var legacyPath = normalizePath(node["ws-path"])
   if (host && legacyHost && host.toLowerCase() != legacyHost.toLowerCase() ||
-      options.path && node["ws-path"] && options.path != node["ws-path"]) {
+      path && legacyPath && path != legacyPath) {
     NodeInvalid("Clash WebSocket 的现行与旧式设置冲突")
   }
-  if (path && (!NodeSafeValue(path) || /\s/.test(path))) NodeInvalid("Clash WebSocket 路径无法安全表示")
-  return {host: host || legacyHost, path}
+  return {host: host || legacyHost, path: path || legacyPath}
 }
 
 function ClashHTTPTransport(node) {
